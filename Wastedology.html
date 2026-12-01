@@ -1,0 +1,1740 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Wastedology · Lieux abandonnés près de chez vous</title>
+  <meta name="description" content="Donnez un lieu et un rayon : Wastedology croise les données publiques et classe les lieux abandonnés du plus au moins probable.">
+  <meta name="theme-color" content="#0e0f11">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff6b2c'/%3E%3Cpath d='M7 25V12l9-6 9 6v13' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linejoin='round'/%3E%3Cpath d='M13 25v-6l3-3-1-4 4 3-2 3 2 7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
+  <style>
+    /* ---------------------------------------------------------------
+       Thème : couleurs en variables, sombre par défaut, clair au choix
+       --------------------------------------------------------------- */
+    :root {
+      --bg: #0e0f11;
+      --surface: #16181b;
+      --surface-2: #1d2024;
+      --surface-3: #262a2f;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.16);
+      --text: #eceef0;
+      --muted: #9ba1a8;
+      --faint: #6b7178;
+      --accent: #ff6b2c;
+      --accent-hover: #ff8148;
+      --accent-soft: rgba(255, 107, 44, 0.14);
+      --on-accent: #fff;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --n-high: #22c55e;
+      --n-good: #84cc16;
+      --n-mid: #f59e0b;
+      --n-low: #8b95a1;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --panel-w: 440px;
+      --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+      color-scheme: dark;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f4f3f0;
+      --surface: #ffffff;
+      --surface-2: #f6f5f2;
+      --surface-3: #ebe9e4;
+      --line: rgba(20, 22, 26, 0.09);
+      --line-strong: rgba(20, 22, 26, 0.18);
+      --text: #15171a;
+      --muted: #5c636b;
+      --faint: #8a9098;
+      --accent: #f2541b;
+      --accent-hover: #d9460f;
+      --accent-soft: rgba(242, 84, 27, 0.1);
+      --n-high: #16a34a;
+      --n-good: #65a30d;
+      --n-mid: #d97706;
+      --n-low: #7c8691;
+      --shadow: 0 10px 30px rgba(20, 22, 26, 0.14);
+      --shadow-sm: 0 2px 10px rgba(20, 22, 26, 0.1);
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    a { color: var(--accent); }
+    [hidden] { display: none !important; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .icon.sm { width: 15px; height: 15px; }
+    .icon.lg { width: 22px; height: 22px; }
+
+    @media (max-width: 1100px) { .hide-narrow { display: none; } }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    /* ---------------------------------------------------------------
+       Mise en page : panneau à gauche, carte à droite
+       --------------------------------------------------------------- */
+    .app { position: fixed; inset: 0; display: flex; }
+
+    .panel {
+      position: relative;
+      width: var(--panel-w);
+      flex: none;
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      z-index: 1000;
+      box-shadow: var(--shadow);
+    }
+
+    .mapwrap { position: relative; flex: 1; min-width: 0; z-index: 0; }
+    #map { position: absolute; inset: 0; background: #1b1d20; }
+
+    .appbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px 10px;
+      padding-top: max(14px, env(safe-area-inset-top));
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 19px;
+      letter-spacing: -0.02em;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .logo-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: var(--accent);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      flex: none;
+    }
+
+    .logo-mark svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+    .logo small { display: block; font-family: var(--font); font-weight: 500; font-size: 11px; color: var(--muted); letter-spacing: 0; }
+
+    .icon-btn {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+    }
+
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+    .icon-btn .dot-state {
+      position: absolute;
+      right: 7px;
+      bottom: 7px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 2px solid var(--surface);
+      background: var(--faint);
+    }
+    .dot-state.ok { background: var(--ok); }
+    .dot-state.syncing { background: var(--warn); }
+    .dot-state.error, .dot-state.unavailable { background: var(--danger); }
+
+    /* Onglets */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .tab {
+      position: relative;
+      background: none;
+      border: none;
+      padding: 10px 6px 12px;
+      margin-right: 14px;
+      color: var(--muted);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tab[aria-selected="true"] { color: var(--text); }
+    .tab[aria-selected="true"]::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0; bottom: -1px;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+
+    .count-badge {
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 10px;
+      background: var(--surface-3);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-grid;
+      place-items: center;
+    }
+
+    .count-badge.hot { background: var(--accent); color: var(--on-accent); }
+
+    .view { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+    .view-inner { padding: 16px; }
+    #searchArea.is-collapsed > form { display: none; }
+    #searchArea.is-collapsed { padding-bottom: 0; }
+    #searchArea.is-collapsed .progress { margin-top: 0; margin-bottom: 4px; }
+
+    /* Commutateur de mode */
+    .segmented {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .segmented button {
+      border: none;
+      background: none;
+      color: var(--muted);
+      border-radius: 9px;
+      padding: 9px 8px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .segmented button[aria-pressed="true"],
+    .segmented button[aria-checked="true"] {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .segmented.small button { padding: 7px 6px; font-size: 13px; }
+
+    /* Formulaires */
+    .form { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+
+    .label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 7px;
+    }
+
+    .label output { color: var(--text); font-size: 14px; text-transform: none; letter-spacing: 0; font-weight: 700; font-family: var(--font-display); }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      padding: 0 6px 0 12px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .search-box > .icon { color: var(--muted); }
+
+    .search-box input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: none;
+      outline: none;
+      padding: 12px 0;
+      font-size: 15px;
+    }
+
+    .search-box input::placeholder { color: var(--faint); }
+
+    .suggestions {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      z-index: 20;
+    }
+
+    .suggestions button {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border: none;
+      background: none;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .suggestions button:last-child { border-bottom: none; }
+    .suggestions button:hover, .suggestions button.is-active { background: var(--surface-2); }
+    .suggestions small { display: block; color: var(--muted); font-size: 12px; }
+    .suggestions .icon { color: var(--muted); }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      background: linear-gradient(to right, var(--accent) 0 var(--fill, 20%), var(--surface-3) var(--fill, 20%) 100%);
+      outline: none;
+      margin: 6px 0;
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #fff;
+      border: 3px solid var(--accent);
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+    }
+
+    input[type=range]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      border: 3px solid var(--accent);
+      cursor: pointer;
+    }
+
+    .range-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); }
+
+    .mods-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 12px 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      text-align: left;
+      font-weight: 600;
+    }
+
+    .mods-btn:hover { border-color: var(--line-strong); }
+    .mods-btn .grow { flex: 1; }
+    .mods-btn small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 1px; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: transparent;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+    .chip .icon { width: 15px; height: 15px; }
+    .chip.static { cursor: default; color: var(--muted); border-color: var(--line); font-size: 12px; padding: 4px 9px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 11px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .btn:hover { border-color: var(--faint); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+    .btn.ghost:hover { color: var(--text); background: var(--surface-2); }
+    .btn.danger { color: var(--danger); }
+    .btn.small { padding: 7px 10px; font-size: 13px; border-radius: 9px; }
+    .btn.block { width: 100%; }
+
+    .cta {
+      width: 100%;
+      padding: 15px 18px;
+      font-size: 15px;
+      border-radius: 13px;
+      box-shadow: 0 8px 22px rgba(255, 107, 44, 0.28);
+    }
+
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row.wrap { flex-wrap: wrap; }
+    .grow { flex: 1; min-width: 0; }
+    .muted { color: var(--muted); }
+    .small-text { font-size: 12px; }
+
+    /* Zone de dépôt d'image */
+    .dropzone {
+      position: relative;
+      border: 1.5px dashed var(--line-strong);
+      border-radius: var(--radius);
+      background: var(--surface-2);
+      min-height: 168px;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 18px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .dropzone:hover, .dropzone.is-over { border-color: var(--accent); background: var(--accent-soft); }
+    .dropzone .icon.lg { color: var(--accent); margin-bottom: 6px; }
+    .dropzone strong { display: block; font-size: 15px; }
+    .dropzone p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+
+    .dropzone.has-image { padding: 10px; display: flex; gap: 12px; text-align: left; place-items: initial; align-items: center; cursor: default; border-style: solid; }
+    .dropzone img { width: 128px; height: 128px; object-fit: cover; border-radius: 10px; flex: none; }
+
+    kbd {
+      font-family: var(--font);
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+    }
+
+    /* Progression */
+    .progress {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: var(--radius);
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+    }
+
+    .progress-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .progress-head strong { flex: 1; font-family: var(--font-display); font-size: 15px; }
+
+    .bar { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; margin-bottom: 10px; }
+    .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
+
+    .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .steps li { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted); }
+    .steps li .grow { color: var(--text); }
+    .steps li.is-skipped .grow, .steps li.is-skipped { color: var(--faint); }
+    .steps li small { font-size: 12px; }
+    .step-icon { width: 18px; height: 18px; display: grid; place-items: center; flex: none; }
+    .step-icon .icon { width: 16px; height: 16px; }
+    .is-done .step-icon { color: var(--ok); }
+    .is-error .step-icon { color: var(--danger); }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid var(--surface-3);
+      border-top-color: var(--accent);
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Résultats */
+    .results-head {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: var(--surface);
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .results-head h2 { margin: 0; font-family: var(--font-display); font-size: 18px; letter-spacing: -0.01em; }
+    .results-head p { margin: 2px 0 10px; color: var(--muted); font-size: 13px; }
+
+    .select {
+      appearance: none;
+      background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ba1a8' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+      border: 1px solid var(--line-strong);
+      border-radius: 9px;
+      padding: 7px 30px 7px 10px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .cards { list-style: none; margin: 0; padding: 12px 16px 24px; display: grid; gap: 12px; }
+
+    .card {
+      position: relative;
+      display: grid;
+      grid-template-columns: 112px 1fr;
+      gap: 0;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+      text-align: left;
+      width: 100%;
+      padding: 0;
+      color: inherit;
+    }
+
+    .card:hover, .card.is-hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+    .card.is-active { border-color: var(--accent); }
+
+    .thumb {
+      position: relative;
+      background: var(--surface-3);
+      min-height: 112px;
+      overflow: hidden;
+    }
+
+    .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .thumb .thumb-tag {
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      backdrop-filter: blur(4px);
+    }
+
+    .rank {
+      position: absolute;
+      left: 6px;
+      top: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+    }
+
+    .card-body { padding: 11px 12px 11px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .card-top { display: flex; gap: 10px; align-items: flex-start; }
+    .card-title { flex: 1; min-width: 0; }
+    .card-title strong {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      font-size: 14.5px;
+      line-height: 1.3;
+      font-weight: 600;
+    }
+    .card-title span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .note {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      color: #0e0f11;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 17px;
+      line-height: 1;
+      text-align: center;
+    }
+
+    .note small { display: block; font-size: 9px; font-weight: 600; opacity: 0.75; margin-top: 1px; font-family: var(--font); }
+    .n-high { background: var(--n-high); }
+    .n-good { background: var(--n-good); }
+    .n-mid { background: var(--n-mid); }
+    .n-low { background: var(--n-low); }
+
+    .card-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      background: var(--surface-3);
+      padding: 2px 7px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    .tag .icon { width: 12px; height: 12px; }
+    .tag.accent { color: var(--accent); background: var(--accent-soft); }
+    .tag.ok { color: var(--ok); background: rgba(34, 197, 94, 0.12); }
+    .tag.bad { color: var(--danger); background: rgba(239, 68, 68, 0.12); }
+
+    .save-btn {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+    }
+
+    .save-btn:hover { color: var(--accent); }
+    .save-btn.is-on { color: var(--accent); }
+    .save-btn.is-on .icon { fill: currentColor; }
+
+    .more { display: block; margin: 0 16px 24px; }
+
+    /* État vide */
+    .empty { text-align: center; padding: 22px 8px 10px; }
+    .empty-art {
+      width: 76px;
+      height: 76px;
+      margin: 0 auto 12px;
+      border-radius: 22px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+    }
+    .empty-art .icon { width: 36px; height: 36px; stroke-width: 1.6; }
+    .empty h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 18px; }
+    .empty p { margin: 0 auto; color: var(--muted); max-width: 340px; }
+
+    .how { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; text-align: left; }
+    .how li { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+    .how b { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; background: var(--surface-3); font-family: var(--font-display); }
+    .how span { color: var(--muted); font-size: 13px; }
+    .how strong { color: var(--text); display: block; font-size: 14px; }
+
+    .notice {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--muted);
+      margin: 12px 16px 0;
+    }
+    .notice .icon { color: var(--warn); margin-top: 1px; }
+    .notice.error .icon { color: var(--danger); }
+
+    .panel-foot {
+      padding: 10px 16px;
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line);
+      font-size: 11.5px;
+      color: var(--faint);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* ---------------------------------------------------------------
+       Fiche détaillée d'un lieu (par-dessus le panneau)
+       --------------------------------------------------------------- */
+    .detail {
+      position: absolute;
+      inset: 0;
+      background: var(--surface);
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.25s ease;
+      visibility: hidden;
+    }
+
+    .detail.is-open { transform: none; visibility: visible; }
+
+    .detail-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 10px;
+      padding-top: max(10px, env(safe-area-inset-top));
+      border-bottom: 1px solid var(--line);
+    }
+
+    .detail-bar strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .detail-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+
+    .hero { position: relative; aspect-ratio: 16 / 10; background: var(--surface-3); overflow: hidden; }
+    .hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .hero .hero-credit {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      font-size: 11px;
+      color: #fff;
+      background: rgba(0, 0, 0, 0.55);
+      padding: 2px 7px;
+      border-radius: 6px;
+      text-decoration: none;
+    }
+    .hero .hero-switch { position: absolute; left: 10px; top: 10px; }
+    .hero .hero-switch.segmented { background: rgba(0, 0, 0, 0.55); border-color: transparent; backdrop-filter: blur(6px); }
+    .hero .hero-switch.segmented button { color: rgba(255, 255, 255, 0.75); font-size: 12px; padding: 6px 9px; }
+    .hero .hero-switch.segmented button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.95); color: #111; }
+    .hero-strip { display: flex; gap: 6px; padding: 8px 16px 0; overflow-x: auto; }
+    .hero-strip button { flex: none; width: 54px; height: 40px; border-radius: 7px; overflow: hidden; border: 2px solid transparent; padding: 0; background: var(--surface-3); }
+    .hero-strip button[aria-pressed="true"] { border-color: var(--accent); }
+    .hero-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .detail-body { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .detail-body > * { min-width: 0; }
+    .detail-title { display: flex; gap: 12px; align-items: flex-start; }
+    .detail-title h2 { margin: 0; font-family: var(--font-display); font-size: 21px; line-height: 1.2; letter-spacing: -0.01em; }
+    .detail-title p { margin: 4px 0 0; color: var(--muted); }
+    .detail-title .note { width: 58px; height: 58px; font-size: 21px; border-radius: 15px; }
+
+    .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .action {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 10px 4px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      text-decoration: none;
+      text-align: center;
+    }
+    .action:hover { border-color: var(--line-strong); }
+    .action .icon { color: var(--accent); }
+    .action.is-on { border-color: var(--accent); background: var(--accent-soft); }
+    .action.is-on .icon { fill: currentColor; }
+
+    .section h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+
+    .why { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .why li { display: flex; gap: 10px; align-items: baseline; font-size: 13.5px; }
+    .why li span:first-child { flex: 1; }
+    .delta { font-weight: 700; font-family: var(--font-display); font-size: 13px; min-width: 38px; text-align: right; }
+    .delta.plus { color: var(--ok); }
+    .delta.minus { color: var(--danger); }
+    .delta.base { color: var(--muted); }
+
+    .meter { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; margin: 2px 0 10px; }
+    .meter span { display: block; height: 100%; border-radius: 4px; }
+
+    .source-list { display: grid; gap: 8px; }
+    .source-item { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+    .source-item header { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+    .source-item header i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+    .source-item header a { margin-left: auto; font-size: 12px; font-weight: 500; text-decoration: none; display: inline-flex; gap: 4px; align-items: center; }
+    .source-item ul { margin: 6px 0 0; padding-left: 17px; color: var(--muted); font-size: 12.5px; }
+
+    .status-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .status-row button {
+      padding: 9px 4px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: transparent;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .status-row button[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
+
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+    .kv dt { color: var(--muted); }
+    .kv dd { margin: 0; }
+
+    .coords { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    .coords button { border: none; background: none; color: var(--accent); padding: 0; font: 500 12px var(--font); display: inline-flex; gap: 4px; align-items: center; }
+
+    .disc { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+    .disc b { font-family: var(--font-display); font-size: 18px; }
+    .disc span { color: var(--muted); font-size: 12.5px; }
+
+    .compare-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .compare-pair figure { margin: 0; }
+    .compare-pair img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; background: var(--surface-3); }
+    .compare-pair figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; text-align: center; }
+
+    /* ---------------------------------------------------------------
+       Mes lieux
+       --------------------------------------------------------------- */
+    .saved-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .saved-item {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      padding: 8px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      cursor: pointer;
+      width: 100%;
+      text-align: left;
+      color: inherit;
+    }
+    .saved-item:hover { border-color: var(--line-strong); }
+    .saved-item img { width: 56px; height: 56px; border-radius: 9px; object-fit: cover; flex: none; background: var(--surface-3); }
+    .saved-item strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .saved-item small { color: var(--muted); font-size: 12px; }
+    .saved-item .note { width: 38px; height: 38px; font-size: 14px; border-radius: 10px; }
+
+    .block { margin-top: 22px; }
+    .block-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .block-head h3 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 16px; }
+
+    .tour-list { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: stop; display: grid; gap: 6px; }
+    .tour-list li { counter-increment: stop; display: flex; gap: 10px; align-items: center; font-size: 13px; cursor: pointer; }
+    .tour-list li::before {
+      content: counter(stop);
+      width: 22px; height: 22px; flex: none;
+      border-radius: 50%;
+      background: var(--text);
+      color: var(--surface);
+      font-weight: 700;
+      font-size: 11px;
+      display: grid;
+      place-items: center;
+    }
+
+    .zone-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+    .zone-item + .zone-item { margin-top: 8px; }
+    .zone-item .grow { cursor: pointer; }
+    .zone-item small { display: block; color: var(--muted); font-size: 12px; }
+
+    .stats-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+    .stats-list li { display: flex; align-items: center; gap: 8px; }
+    .stats-list i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+    .stats-list b { margin-left: auto; }
+
+    .menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      min-width: 220px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      padding: 6px;
+      z-index: 40;
+    }
+    .menu button, .menu label {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: none;
+      background: none;
+      text-align: left;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .menu button:hover, .menu label:hover { background: var(--surface-2); }
+    .menu hr { border: none; border-top: 1px solid var(--line); margin: 5px 0; }
+    .menu-wrap { position: relative; }
+
+    /* ---------------------------------------------------------------
+       Fenêtres (modificateurs, réglages, carnet)
+       --------------------------------------------------------------- */
+    dialog {
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      padding: 0;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow);
+      width: min(560px, calc(100vw - 24px));
+      max-height: calc(100vh - 24px);
+    }
+
+    dialog::backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(2px); }
+    dialog[open] { display: flex; flex-direction: column; animation: pop 0.18s ease; }
+    @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+    .dlg-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
+    .dlg-head h2 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 18px; }
+    .dlg-body { padding: 16px 18px; overflow-y: auto; display: grid; gap: 20px; }
+    .dlg-foot { display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); justify-content: flex-end; }
+
+    .group h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+    .import-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+    .import-list:empty { display: none; }
+    .import-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+    .import-list li .grow { min-width: 0; }
+    .import-list li strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .import-list li span { font-size: 12px; color: var(--muted); }
+    .group > p { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+
+    .switch-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+    .switch-row:first-of-type { border-top: none; }
+    .switch-row .grow strong { display: block; font-weight: 500; }
+    .switch-row .grow span { display: block; color: var(--muted); font-size: 12.5px; }
+
+    .switch { position: relative; width: 44px; height: 26px; flex: none; }
+    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+    .switch span { position: absolute; inset: 0; background: var(--surface-3); border-radius: 13px; transition: background 0.2s; border: 1px solid var(--line-strong); }
+    .switch span::before {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.2s;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    }
+    .switch input:checked + span { background: var(--accent); border-color: var(--accent); }
+    .switch input:checked + span::before { transform: translateX(18px); }
+    .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .switch input:disabled + span { opacity: 0.45; }
+
+    .text-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface-2);
+      outline: none;
+    }
+    .text-input:focus { border-color: var(--accent); }
+    textarea.text-input { resize: vertical; min-height: 70px; }
+
+    .journal-visits { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .journal-visits li { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; }
+    .journal-visits .meta { color: var(--muted); font-size: 12px; }
+    .journal-photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .journal-photos img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; cursor: pointer; }
+    .check-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    /* ---------------------------------------------------------------
+       Carte : marqueurs et commandes flottantes
+       --------------------------------------------------------------- */
+    .mk {
+      transform: translate(-50%, -100%);
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 7px;
+      border-radius: 9px;
+      border: 2px solid #fff;
+      color: #0e0f11;
+      font: 700 12px/1.1 var(--font-display);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+      white-space: nowrap;
+      transition: transform 0.12s;
+      position: relative;
+    }
+    .mk::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -7px;
+      margin-left: -5px;
+      border: 5px solid transparent;
+      border-top-color: #fff;
+      border-bottom: 0;
+    }
+    .mk.is-active, .mk:hover { transform: translate(-50%, -100%) scale(1.25); z-index: 1000; }
+    .mk-wrap { width: 0 !important; height: 0 !important; }
+    .mk.cross { box-shadow: 0 0 0 3px var(--accent), 0 2px 8px rgba(0, 0, 0, 0.5); }
+
+    .mk-saved {
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: #15171a;
+      border: 2px solid #fff;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+    .mk-saved svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2.4; }
+    .mk-saved.avoir { background: var(--accent); }
+    .mk-saved.confirme { background: var(--ok); }
+    .mk-saved.faux { background: #6b7178; }
+    .mk-saved.avoir svg { fill: #fff; }
+
+    .mk-match {
+      transform: translate(-50%, -50%);
+      width: 26px; height: 26px;
+      border-radius: 50%;
+      background: #14b8a6;
+      border: 2px solid #fff;
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font: 700 11px var(--font-display);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    .mk-tour {
+      transform: translate(-50%, -150%);
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      background: #15171a;
+      color: #fff;
+      border: 2px solid #fff;
+      display: grid;
+      place-items: center;
+      font: 700 11px var(--font);
+    }
+
+    .map-tools {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    .fab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 13px;
+      border-radius: 12px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 13px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .fab[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+    .layer-menu { position: absolute; right: 0; top: calc(100% + 6px); }
+
+    .map-legend {
+      position: absolute;
+      left: 14px;
+      top: 14px;
+      z-index: 500;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 7px 11px;
+      border-radius: 11px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-sm);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .map-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+
+    .view-toggle {
+      position: fixed;
+      left: 50%;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 1500;
+      display: none;
+      padding: 12px 18px;
+      border-radius: 999px;
+      border: none;
+      background: var(--text);
+      color: var(--surface);
+      font-weight: 700;
+      box-shadow: var(--shadow);
+      gap: 8px;
+      align-items: center;
+    }
+
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      transform: translate(-50%, 20px);
+      background: var(--text);
+      color: var(--surface);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 500;
+      z-index: 4000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* Curseur avant / après sur la carte */
+    #compareDivider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      margin-left: -1.5px;
+      background: #fff;
+      z-index: 450;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+    }
+    #compareHandle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 40px;
+      height: 40px;
+      margin: -20px 0 0 -20px;
+      border-radius: 50%;
+      background: #fff;
+      color: #111;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+      cursor: ew-resize;
+      display: grid;
+      place-items: center;
+      user-select: none;
+      touch-action: none;
+    }
+    .compare-label {
+      position: absolute;
+      top: 60px;
+      background: rgba(0, 0, 0, 0.7);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 7px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .compare-label.left { right: 10px; }
+    .compare-label.right { left: 10px; }
+
+    .leaflet-container { font-family: var(--font); }
+    .leaflet-control-attribution { font-size: 10px; }
+    .leaflet-bar a { background: var(--surface) !important; color: var(--text) !important; border-color: var(--line) !important; }
+    .leaflet-control-scale-line { background: rgba(255, 255, 255, 0.8); }
+
+    /* ---------------------------------------------------------------
+       Téléphone : liste ou carte en plein écran
+       --------------------------------------------------------------- */
+    @media (max-width: 760px) {
+      .panel { position: absolute; inset: 0; width: auto; border-right: none; }
+      .mapwrap { position: absolute; inset: 0; }
+      body.show-map .panel { visibility: hidden; pointer-events: none; }
+      .view-toggle { display: inline-flex; }
+      .panel-foot { display: none; }
+      .view { padding-bottom: 84px; }
+      .detail-scroll { padding-bottom: 84px; }
+      .map-legend { display: none; }
+      .actions { grid-template-columns: repeat(4, 1fr); }
+      .card { grid-template-columns: 100px 1fr; }
+      dialog { width: 100vw; max-width: 100vw; max-height: 92vh; margin: auto 0 0; border-radius: 18px 18px 0 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Icônes -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6A3.8 3.8 0 0 1 17.5 18z"/></symbol>
+      <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
+      <symbol id="i-nav" viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8z"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+      <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+      <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+      <symbol id="i-compare" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></symbol>
+      <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+      <symbol id="i-streetview" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M9 21v-6H7v-4a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v4h-2v6"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <!-- Types de lieux -->
+      <symbol id="t-factory" viewBox="0 0 24 24"><path d="M3 21V10l6 4V10l6 4V5h4l2 16z"/><path d="M7 18h2M13 18h2"/></symbol>
+      <symbol id="t-castle" viewBox="0 0 24 24"><path d="M4 21V8h3v2h2V8h2v2h2V8h2v2h2V8h3v13z"/><path d="M10 21v-5h4v5"/></symbol>
+      <symbol id="t-church" viewBox="0 0 24 24"><path d="M12 2v5M10 4h4M6 21v-8l6-6 6 6v8z"/><path d="M10 21v-4h4v4"/></symbol>
+      <symbol id="t-cross" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></symbol>
+      <symbol id="t-shield" viewBox="0 0 24 24"><path d="M3 20h18M5 20v-7a7 7 0 0 1 14 0v7"/><path d="M9 14h6"/></symbol>
+      <symbol id="t-train" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l2-4M16 21l-2-4"/><circle cx="9" cy="14" r=".5"/><circle cx="15" cy="14" r=".5"/></symbol>
+      <symbol id="t-ticket" viewBox="0 0 24 24"><path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12"/></symbol>
+      <symbol id="t-school" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/></symbol>
+      <symbol id="t-home" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol>
+      <symbol id="t-building" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app">
+    <aside class="panel" id="panel" aria-label="Recherche et résultats">
+      <header class="appbar">
+        <div class="logo">
+          <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11"/><path d="M10 20v-5l2-2-1-3 3 2-1.5 2.5 1.5 5.5"/></svg></span>
+          <span>Wastedology<small>Lieux abandonnés, classés pour vous</small></span>
+        </div>
+        <button class="icon-btn" id="syncBtn" title="Synchronisation" aria-label="Synchronisation">
+          <svg class="icon"><use href="#i-cloud"/></svg><span class="dot-state" id="syncDot"></span>
+        </button>
+        <button class="icon-btn" id="settingsBtn" title="Réglages" aria-label="Réglages">
+          <svg class="icon"><use href="#i-settings"/></svg>
+        </button>
+      </header>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab" role="tab" id="tabExplore" aria-selected="true" aria-controls="viewExplore">Explorer</button>
+        <button class="tab" role="tab" id="tabSaved" aria-selected="false" aria-controls="viewSaved">Mes lieux <span class="count-badge" id="savedCount">0</span></button>
+      </nav>
+
+      <!-- Explorer -->
+      <section class="view" id="viewExplore" role="tabpanel" aria-labelledby="tabExplore">
+        <div class="view-inner" id="searchArea">
+          <div class="segmented" role="radiogroup" aria-label="Mode de recherche">
+            <button type="button" role="radio" aria-checked="true" data-mode="zone"><svg class="icon"><use href="#i-pin"/></svg>Lieu + rayon</button>
+            <button type="button" role="radio" aria-checked="false" data-mode="image"><svg class="icon"><use href="#i-image"/></svg>Image + région</button>
+          </div>
+
+          <!-- Mode lieu + rayon -->
+          <form class="form" id="zoneForm" autocomplete="off">
+            <div>
+              <label class="label" for="zoneInput">Où chercher ?</label>
+              <div class="search-box">
+                <svg class="icon"><use href="#i-search"/></svg>
+                <input id="zoneInput" type="text" placeholder="Ville, adresse ou coordonnées GPS" aria-autocomplete="list" aria-controls="zoneSuggest" enterkeyhint="search">
+                <button type="button" class="icon-btn" id="zoneLocate" title="Utiliser ma position" aria-label="Utiliser ma position"><svg class="icon"><use href="#i-locate"/></svg></button>
+                <div class="suggestions" id="zoneSuggest" role="listbox" hidden></div>
+              </div>
+            </div>
+            <div>
+              <label class="label" for="zoneRadius">Rayon <output id="zoneRadiusOut">5 km</output></label>
+              <input type="range" id="zoneRadius" min="1" max="25" step="1" value="5">
+              <div class="range-scale"><span>1 km</span><span>25 km</span></div>
+            </div>
+            <button type="button" class="mods-btn" id="modsBtn">
+              <svg class="icon"><use href="#i-sliders"/></svg>
+              <span class="grow">Modificateurs<small id="modsSummary">Tous les lieux, toutes les sources</small></span>
+              <span class="count-badge" id="modsCount" hidden>0</span>
+              <svg class="icon sm"><use href="#i-chev"/></svg>
+            </button>
+            <button type="submit" class="btn primary cta" id="zoneGo"><svg class="icon"><use href="#i-search"/></svg>Lancer la recherche</button>
+          </form>
+
+          <!-- Mode image + région -->
+          <form class="form" id="imageForm" autocomplete="off" hidden>
+            <div>
+              <span class="label">Votre vue aérienne</span>
+              <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Ajouter une image">
+                <div id="dropEmpty">
+                  <svg class="icon lg"><use href="#i-upload"/></svg>
+                  <strong>Glissez, collez ou choisissez une image</strong>
+                  <p>Capture d'écran vue du ciel, recadrée sur le lieu. <kbd>Ctrl</kbd> + <kbd>V</kbd> fonctionne aussi.</p>
+                </div>
+                <div id="dropFilled" hidden style="display:contents">
+                  <img id="refPreview" alt="Image de référence">
+                  <div class="grow">
+                    <strong>Image prête</strong>
+                    <p class="muted small-text">Elle sera comparée aux photos aériennes de la région (IGN en France, Geoportal en Pologne).</p>
+                    <div class="row" style="margin-top:8px">
+                      <button type="button" class="btn small" id="refChange">Changer</button>
+                      <button type="button" class="btn small ghost" id="refClear">Retirer</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <input type="file" id="refFile" accept="image/*" hidden>
+            </div>
+            <div>
+              <label class="label" for="imgInput">Dans quelle région ?</label>
+              <div class="search-box">
+                <svg class="icon"><use href="#i-search"/></svg>
+                <input id="imgInput" type="text" placeholder="Ville, département ou coordonnées" aria-autocomplete="list" aria-controls="imgSuggest">
+                <button type="button" class="icon-btn" id="imgLocate" title="Utiliser ma position" aria-label="Utiliser ma position"><svg class="icon"><use href="#i-locate"/></svg></button>
+                <div class="suggestions" id="imgSuggest" role="listbox" hidden></div>
+              </div>
+            </div>
+            <div>
+              <label class="label" for="imgRadius">Rayon <output id="imgRadiusOut">3 km</output></label>
+              <input type="range" id="imgRadius" min="1" max="10" step="1" value="3">
+              <div class="range-scale"><span>1 km</span><span>10 km</span></div>
+            </div>
+            <div>
+              <span class="label">Largeur couverte par l'image</span>
+              <div class="segmented small" role="radiogroup" id="imgScale" aria-label="Largeur couverte par l'image">
+                <button type="button" role="radio" aria-checked="true" data-z="18">≈ 100 m</button>
+                <button type="button" role="radio" aria-checked="false" data-z="17">≈ 200 m</button>
+                <button type="button" role="radio" aria-checked="false" data-z="16">≈ 400 m</button>
+              </div>
+              <p class="muted small-text" style="margin:6px 2px 0">Un bâtiment seul ≈ 100 m, un domaine ou une usine ≈ 200 à 400 m. Photos aériennes : France (IGN) et Pologne (Geoportal).</p>
+            </div>
+            <button type="submit" class="btn primary cta" id="imgGo"><svg class="icon"><use href="#i-search"/></svg>Retrouver l'emplacement</button>
+          </form>
+
+          <div class="progress" id="progress" hidden aria-live="polite">
+            <div class="progress-head">
+              <div class="spinner" id="progressSpin"></div>
+              <strong id="progressTitle">Recherche en cours</strong>
+              <button type="button" class="btn small ghost" id="cancelBtn">Annuler</button>
+            </div>
+            <div class="bar"><span id="progressBar"></span></div>
+            <ul class="steps" id="steps"></ul>
+          </div>
+        </div>
+
+        <div id="results" hidden>
+          <div class="results-head">
+            <div class="row">
+              <div class="grow">
+                <h2 id="resultsTitle">Résultats</h2>
+                <p id="resultsSub"></p>
+              </div>
+              <button type="button" class="btn small ghost" id="newSearchBtn" title="Modifier la recherche"><svg class="icon sm"><use href="#i-edit"/></svg>Modifier</button>
+            </div>
+            <div class="row">
+              <label class="sr-only" for="sortSelect">Trier</label>
+              <select class="select" id="sortSelect">
+                <option value="score">Plus probables</option>
+                <option value="distance">Plus proches</option>
+                <option value="sources">Plus recoupés</option>
+              </select>
+              <button type="button" class="btn small" id="modsBtn2" title="Modificateurs"><svg class="icon sm"><use href="#i-sliders"/></svg>Modificateurs<span class="count-badge hot" id="modsCount2" hidden>0</span></button>
+              <span class="grow"></span>
+              <button type="button" class="btn small" id="watchZoneBtn" title="Surveiller cette zone : être prévenu des nouveaux lieux" aria-label="Surveiller cette zone"><svg class="icon sm"><use href="#i-eye"/></svg><span class="hide-narrow">Surveiller</span></button>
+            </div>
+          </div>
+          <div id="resultsNotice"></div>
+          <ul class="cards" id="cards"></ul>
+          <button type="button" class="btn block more" id="moreBtn" hidden>Afficher plus de lieux</button>
+        </div>
+
+        <div class="view-inner" id="emptyState">
+          <div class="empty">
+            <div class="empty-art"><svg class="icon"><use href="#t-building"/></svg></div>
+            <h3>Trouvez les lieux oubliés autour de vous</h3>
+            <p>Indiquez un lieu et un rayon. Wastedology interroge sept sources publiques et classe ce qu'il trouve du plus au moins probable d'être encore abandonné.</p>
+            <ol class="how">
+              <li><b>1</b><div><strong>Un lieu, un rayon</strong><span>Une ville, une adresse, des coordonnées ou votre position.</span></div></li>
+              <li><b>2</b><div><strong>Des modificateurs si besoin</strong><span>Types de lieux, note minimale, discrétion, temps de trajet…</span></div></li>
+              <li><b>3</b><div><strong>Une liste notée sur 10</strong><span>Chaque fiche explique sa note. Enregistrez les meilleures dans Mes lieux.</span></div></li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- Mes lieux -->
+      <section class="view" id="viewSaved" role="tabpanel" aria-labelledby="tabSaved" hidden>
+        <div class="view-inner">
+          <div class="row">
+            <div class="segmented small grow" id="savedFilter" role="radiogroup" aria-label="Filtrer mes lieux">
+              <button type="button" role="radio" aria-checked="true" data-status="all">Tous</button>
+              <button type="button" role="radio" aria-checked="false" data-status="avoir">À visiter</button>
+              <button type="button" role="radio" aria-checked="false" data-status="confirme">Confirmés</button>
+              <button type="button" role="radio" aria-checked="false" data-status="faux">Écartés</button>
+            </div>
+            <div class="menu-wrap">
+              <button type="button" class="icon-btn" id="exportBtn" title="Exporter" aria-label="Exporter" aria-haspopup="menu"><svg class="icon"><use href="#i-download"/></svg></button>
+              <div class="menu" id="exportMenu" role="menu" hidden>
+                <button type="button" data-export="kml" role="menuitem"><svg class="icon sm"><use href="#i-map"/></svg>Google My Maps (KML)</button>
+                <button type="button" data-export="gpx" role="menuitem"><svg class="icon sm"><use href="#i-nav"/></svg>GPS (GPX)</button>
+                <button type="button" data-export="csv" role="menuitem"><svg class="icon sm"><use href="#i-list"/></svg>Tableur (CSV)</button>
+                <hr>
+                <button type="button" data-export="backup" role="menuitem"><svg class="icon sm"><use href="#i-download"/></svg>Sauvegarde complète</button>
+                <label role="menuitem"><svg class="icon sm"><use href="#i-upload"/></svg>Restaurer une sauvegarde<input type="file" id="restoreInput" accept=".json" hidden></label>
+              </div>
+            </div>
+          </div>
+          <p class="muted small-text" style="margin:8px 2px 0" id="exportHint">Les exports contiennent les lieux « À visiter » et « Confirmés ».</p>
+
+          <ul class="saved-list" id="savedList" style="margin-top:12px"></ul>
+          <div class="empty" id="savedEmpty" hidden>
+            <div class="empty-art"><svg class="icon"><use href="#i-star"/></svg></div>
+            <h3>Aucun lieu pour l'instant</h3>
+            <p>Touchez l'étoile d'une fiche pour la garder ici. Vos lieux suivent sur vos autres appareils.</p>
+          </div>
+
+          <div class="block">
+            <div class="block-head">
+              <h3>Tournée</h3>
+              <button type="button" class="btn small" id="tourBtn"><svg class="icon sm"><use href="#i-route"/></svg>Planifier</button>
+            </div>
+            <p class="muted small-text" style="margin:0">L'ordre de visite le plus court entre vos lieux « À visiter », au départ de votre position.</p>
+            <div id="tourOut" hidden>
+              <p class="small-text" id="tourSummary" style="margin:10px 0 0"></p>
+              <ol class="tour-list" id="tourList"></ol>
+              <div class="row" style="margin-top:10px">
+                <button type="button" class="btn small primary" id="tourGmaps"><svg class="icon sm"><use href="#i-nav"/></svg>Ouvrir dans Google Maps</button>
+                <button type="button" class="btn small" id="tourGpx">GPX</button>
+                <button type="button" class="btn small ghost" id="tourClear">Effacer</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="block">
+            <div class="block-head">
+              <h3>Zones surveillées</h3>
+              <button type="button" class="btn small ghost" id="watchCheckBtn" title="Vérifier maintenant"><svg class="icon sm"><use href="#i-refresh"/></svg>Vérifier</button>
+            </div>
+            <p class="muted small-text" style="margin:0 0 10px" id="watchHint">Après une recherche, touchez « Surveiller » : la zone est revérifiée chaque jour à l'ouverture et les nouveaux lieux vous sont signalés.</p>
+            <div id="zoneList"></div>
+          </div>
+
+          <div class="block" id="statsBlock" hidden>
+            <div class="block-head"><h3>Fiabilité des sources d'après vos sorties</h3></div>
+            <ul class="stats-list" id="statsList"></ul>
+          </div>
+        </div>
+      </section>
+
+      <footer class="panel-foot">
+        <svg class="icon sm"><use href="#i-info"/></svg>
+        <span>Un lieu abandonné a presque toujours un propriétaire. Respectez l'interdiction d'entrer, et méfiez-vous de l'amiante et des planchers.</span>
+      </footer>
+
+      <!-- Fiche d'un lieu -->
+      <div class="detail" id="detail" role="dialog" aria-modal="false" aria-labelledby="detailName">
+        <div class="detail-bar">
+          <button type="button" class="icon-btn" id="detailBack" aria-label="Retour à la liste"><svg class="icon"><use href="#i-back"/></svg></button>
+          <strong id="detailBarTitle"></strong>
+        </div>
+        <div class="detail-scroll" id="detailScroll"></div>
+      </div>
+    </aside>
+
+    <main class="mapwrap">
+      <div id="map"></div>
+      <div class="map-legend" id="legend" hidden>
+        <span><i style="background:var(--n-high)"></i>8 à 10</span>
+        <span><i style="background:var(--n-good)"></i>6,5 à 8</span>
+        <span><i style="background:var(--n-mid)"></i>4 à 6,5</span>
+        <span><i style="background:var(--n-low)"></i>moins de 4</span>
+      </div>
+      <div class="map-tools">
+        <div class="menu-wrap">
+          <button type="button" class="fab" id="layersBtn" aria-haspopup="menu"><svg class="icon sm"><use href="#i-layers"/></svg>Fond de carte</button>
+          <div class="menu layer-menu" id="layersMenu" role="menu" hidden>
+            <button type="button" data-layer="satellite" role="menuitemradio">Satellite</button>
+            <button type="button" data-layer="ign" role="menuitemradio">Photo aérienne récente (IGN, Pologne)</button>
+            <button type="button" data-layer="plan" role="menuitemradio">Plan</button>
+            <hr>
+            <button type="button" data-overlay="cadastre" role="menuitemcheckbox">Parcelles cadastrales</button>
+          </div>
+        </div>
+        <button type="button" class="fab" id="compareBtn" aria-pressed="false" title="Comparer avec les photos anciennes"><svg class="icon sm"><use href="#i-clock"/></svg>Avant / après</button>
+        <select class="select" id="compareDate" hidden aria-label="Date à comparer">
+          <optgroup label="Photos IGN">
+            <option value="ign-1950">IGN 1950-1965</option>
+            <option value="ign-2000">IGN 2000-2005</option>
+            <option value="ign-2006">IGN 2006-2010</option>
+            <option value="ign-2011">IGN 2011-2015</option>
+          </optgroup>
+        </select>
+      </div>
+      <div id="compareDivider" hidden>
+        <span class="compare-label left" id="compareLabelLeft">IGN 1950-1965</span>
+        <span class="compare-label right">Aujourd'hui</span>
+        <div id="compareHandle"><svg class="icon"><use href="#i-compare"/></svg></div>
+      </div>
+    </main>
+  </div>
+
+  <button type="button" class="view-toggle" id="viewToggle"><svg class="icon sm"><use href="#i-map"/></svg><span>Carte</span></button>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Modificateurs -->
+  <dialog id="modsDialog" aria-labelledby="modsTitle">
+    <form method="dialog" style="display:contents">
+      <div class="dlg-head">
+        <h2 id="modsTitle">Modificateurs</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fermer"><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="dlg-body">
+        <div class="group">
+          <h3>Types de lieux</h3>
+          <p>Aucun choisi : tous les types.</p>
+          <div class="chips" id="modTypes"></div>
+        </div>
+        <div class="group">
+          <h3>Note minimale <output id="modMinOut" style="float:right;font-family:var(--font-display)">toutes</output></h3>
+          <p>Masque les lieux qui ont peu de chances d'être encore abandonnés.</p>
+          <input type="range" id="modMin" min="1" max="9" step="0.5" value="1">
+        </div>
+        <div class="group">
+          <h3>Affiner</h3>
+          <div class="switch-row">
+            <div class="grow"><strong>Bâtiments encore debout</strong><span>Écarte les ruines sans murs ni toit (tas de pierres).</span></div>
+            <label class="switch"><input type="checkbox" id="modStanding"><span></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="grow"><strong>Recoupés par plusieurs sources</strong><span>Seulement les lieux trouvés par au moins 2 méthodes.</span></div>
+            <label class="switch"><input type="checkbox" id="modCrossed"><span></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="grow"><strong>Lieux discrets</strong><span>Mesure le voisinage des meilleurs lieux (maisons, routes, caméras) et écarte les plus exposés.</span></div>
+            <label class="switch"><input type="checkbox" id="modDiscreet"><span></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="grow"><strong>Avec photo</strong><span>Seulement les lieux qui ont une vraie photo (pas seulement la vue du ciel).</span></div>
+            <label class="switch"><input type="checkbox" id="modPhoto"><span></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="grow"><strong>Cacher mes lieux déjà enregistrés</strong><span>Pour ne voir que des nouveautés.</span></div>
+            <label class="switch"><input type="checkbox" id="modHideSaved"><span></span></label>
+          </div>
+        </div>
+        <div class="group">
+          <h3>Temps de trajet</h3>
+          <p>Seulement les lieux atteignables depuis le centre de la recherche.</p>
+          <div class="row wrap">
+            <select class="select" id="modTravel">
+              <option value="0">Peu importe</option>
+              <option value="10">10 min</option>
+              <option value="15">15 min</option>
+              <option value="20">20 min</option>
+              <option value="30">30 min</option>
+              <option value="45">45 min</option>
+              <option value="60">1 h</option>
+            </select>
+            <select class="select" id="modProfile">
+              <option value="driving-car">en voiture</option>
+              <option value="cycling-regular">à vélo</option>
+              <option value="foot-walking">à pied</option>
+            </select>
+          </div>
+        </div>
+        <div class="group">
+          <h3>Établissements fermés depuis au moins</h3>
+          <div class="segmented small" role="radiogroup" id="modClosed" aria-label="Fermés depuis au moins">
+            <button type="button" role="radio" aria-checked="false" data-v="0">Peu importe</button>
+            <button type="button" role="radio" aria-checked="true" data-v="2">2 ans</button>
+            <button type="button" role="radio" aria-checked="false" data-v="5">5 ans</button>
+          </div>
+        </div>
+        <div class="group">
+          <h3>Sources interrogées</h3>
+          <p>Toutes par défaut. Plus il y en a, plus les recoupements sont fiables.</p>
+          <div id="modSources"></div>
+        </div>
+      </div>
+      <div class="dlg-foot">
+        <button type="button" class="btn ghost" id="modsReset">Réinitialiser</button>
+        <span class="grow"></span>
+        <button class="btn primary" value="ok" id="modsApply">Appliquer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Réglages -->
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <form method="dialog" style="display:contents">
+      <div class="dlg-head">
+        <h2 id="settingsTitle">Réglages</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fermer"><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="dlg-body">
+        <div class="group">
+          <h3>Synchronisation</h3>
+          <p>Vos lieux, carnets, photos et zones surveillées sont gardés sur le serveur et se retrouvent sur tous vos appareils.</p>
+          <div class="switch-row">
+            <div class="grow"><strong>Synchroniser avec le serveur</strong><span id="syncState">—</span></div>
+            <label class="switch"><input type="checkbox" id="syncToggle"><span></span></label>
+          </div>
+          <button type="button" class="btn small" id="syncNowBtn"><svg class="icon sm"><use href="#i-refresh"/></svg>Synchroniser maintenant</button>
+        </div>
+        <div class="group">
+          <h3>Apparence</h3>
+          <div class="segmented small" role="radiogroup" id="themeChoice" aria-label="Thème">
+            <button type="button" role="radio" data-theme="auto" aria-checked="false">Automatique</button>
+            <button type="button" role="radio" data-theme="dark" aria-checked="true">Sombre</button>
+            <button type="button" role="radio" data-theme="light" aria-checked="false">Clair</button>
+          </div>
+        </div>
+        <div class="group">
+          <h3>Mes cartes urbex</h3>
+          <p>Importez les cartes que vous possédez (carte achetée, export Google My Maps, vos relevés) : leurs lieux entrent dans la recherche et sont vérifiés comme les autres. Formats KML, KMZ, GPX, GeoJSON ou CSV. Les fichiers restent sur cet appareil.</p>
+          <ul class="import-list" id="importList"></ul>
+          <label class="btn small"><svg class="icon sm"><use href="#i-upload"/></svg>Importer une carte<input type="file" id="importInput" accept=".kml,.kmz,.gpx,.geojson,.json,.csv,.txt" multiple hidden></label>
+        </div>
+        <div class="group">
+          <h3>Wikimapia</h3>
+          <p>Ajoute les lieux signalés sur Wikimapia, souvent avec photos. Clé gratuite sur wikimapia.org/api, gardée sur cet appareil.</p>
+          <input type="text" class="text-input" id="wikimapiaKey" placeholder="Clé API Wikimapia" spellcheck="false">
+        </div>
+        <div class="group">
+          <h3>Sources et licences</h3>
+          <p style="margin:0">Cartofriches (Cerema), OpenStreetMap (ODbL), BD TOPO et photos aériennes IGN (Licence Ouverte), base Mérimée des monuments historiques (ministère de la Culture, Licence Ouverte), Wikidata (CC0), orthophotos du Geoportal polonais (GUGiK), annuaire de l'Éducation nationale, SNCF Open Data, répertoire Sirene, Géorisques, Wikimapia (CC BY-SA), Wikimedia Commons. Images satellite Esri en affichage seulement. La note est une estimation, pas une garantie.</p>
+        </div>
+      </div>
+      <div class="dlg-foot">
+        <button class="btn primary" value="ok">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Carnet de visite -->
+  <dialog id="journalDialog" aria-labelledby="journalTitle">
+    <div class="dlg-head">
+      <h2 id="journalTitle">Carnet de visite</h2>
+      <button class="icon-btn" id="journalClose" aria-label="Fermer"><svg class="icon"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="dlg-body">
+      <ul class="journal-visits" id="journalVisits"></ul>
+      <div class="group">
+        <h3>Nouvelle visite</h3>
+        <div style="display:grid;gap:8px">
+          <div class="row">
+            <input type="date" class="text-input" id="jDate" aria-label="Date de la visite">
+            <select class="text-input" id="jEtat" aria-label="État constaté">
+              <option value="abandonne">Encore abandonné</option>
+              <option value="travaux">En travaux</option>
+              <option value="occupe">Habité ou utilisé</option>
+              <option value="demoli">Démoli</option>
+              <option value="inaccessible">Pas pu entrer</option>
+            </select>
+          </div>
+          <input type="text" class="text-input" id="jAcces" placeholder="Accès : où se garer, par où entrer">
+          <div class="chips" id="jDangers"></div>
+          <textarea class="text-input" id="jNotes" rows="3" placeholder="Notes"></textarea>
+          <label class="btn"><svg class="icon sm"><use href="#i-image"/></svg>Ajouter des photos<input type="file" id="jPhotos" accept="image/*" multiple hidden></label>
+          <div class="journal-photos" id="jPhotoPreview"></div>
+          <p class="muted small-text" style="margin:0">« Encore abandonné » passe le lieu en Confirmé, « Habité » ou « Démoli » en Faux positif. La note des sources en tient compte.</p>
+        </div>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn primary" id="jSave">Enregistrer la visite</button>
+    </div>
+  </dialog>
+
+  <!-- Saisie d'un texte -->
+  <dialog id="askDialog" aria-labelledby="askTitle" style="width:min(420px, calc(100vw - 24px))">
+    <form method="dialog" style="display:contents">
+      <div class="dlg-head"><h2 id="askTitle">Nom</h2></div>
+      <div class="dlg-body"><input type="text" class="text-input" id="askInput"></div>
+      <div class="dlg-foot">
+        <button class="btn ghost" value="cancel">Annuler</button>
+        <button class="btn primary" value="ok">Valider</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="ws-core.js"></script>
+  <script src="ws-import.js"></script>
+  <script src="ws-sources.js"></script>
+  <script src="ws-image.js"></script>
+  <script src="ws-app.js"></script>
+</body>
+</html>
