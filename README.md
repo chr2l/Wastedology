@@ -8,7 +8,7 @@ Contact : contact@elie.place
 
 ## Licence
 
-Copyright (C) 2026 elie.place
+Copyright (C) 2026 chr2l
 
 Ce programme est un logiciel libre, publié sous licence GNU Affero General Public License version 3 (voir `LICENSE`).
 Leaflet (BSD-2-Clause), Inter et Space Grotesk (SIL Open Font License 1.1) gardent leur propre licence, dans `vendor/`.
