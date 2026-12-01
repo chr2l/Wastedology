@@ -1081,7 +1081,7 @@
 
   WS.discretionLabel = d => d.score >= 70 ? 'Discret' : d.score >= 40 ? 'Moyen' : 'Exposé';
 
-  // Zone atteignable en N minutes (OpenRouteService via le relais du serveur)
+  // Zone atteignable en N minutes (OpenRouteService via le relais functions/api/isochrones)
   WS.isochrone = async function (center, minutes, profile, signal) {
     const res = await fetch(`api/isochrones/${profile}`, {
       method: 'POST',

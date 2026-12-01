@@ -1754,7 +1754,6 @@
     pin.visits = pin.visits.filter(v => v !== visit);
     (visit.photos || []).forEach(pid => {
       WS.delPhoto(pid).catch(() => {});
-      WS.deletePhotoRemote(pid);
     });
     WS.savePins();
     renderJournal();
@@ -1891,7 +1890,7 @@
   })();
 
   // -------------------------------------------------------------
-  // Réglages et synchronisation
+  // Réglages
   // -------------------------------------------------------------
   function renderImports() {
     $('importList').innerHTML = WS.imports.map(m => `
@@ -1919,15 +1918,12 @@
 
   function openSettings() {
     renderImports();
-    $('syncToggle').checked = WS.sync.wanted;
     $('wikimapiaKey').value = settings.wikimapiaKey;
     setRadio($('themeChoice'), 'data-theme', settings.theme);
-    renderSyncState();
     $('settingsDialog').showModal();
   }
 
   $('settingsBtn').addEventListener('click', openSettings);
-  $('syncBtn').addEventListener('click', openSettings);
   radioGroup($('themeChoice'), 'data-theme', v => {
     settings.theme = v;
     saveSettings();
@@ -1937,30 +1933,12 @@
     settings.wikimapiaKey = $('wikimapiaKey').value.trim();
     saveSettings();
   });
-  $('syncToggle').addEventListener('change', () => WS.setSyncWanted($('syncToggle').checked));
-  $('syncNowBtn').addEventListener('click', () => {
-    $('syncToggle').checked = true;
-    WS.retrySync();
-  });
-
-  function renderSyncState() {
-    const s = WS.sync;
-    const labels = {
-      idle: 'En attente', off: 'Désactivée : les lieux restent sur cet appareil',
-      syncing: 'Synchronisation…', ok: s.message, error: s.message, unavailable: s.message
-    };
-    $('syncState').textContent = labels[s.state] || s.message || '';
-    $('syncDot').className = 'dot-state ' + s.state;
-    $('syncBtn').title = 'Synchronisation : ' + ($('syncState').textContent || '');
-  }
-  WS.on('sync', renderSyncState);
 
   // -------------------------------------------------------------
   // Démarrage
   // -------------------------------------------------------------
   $('savedCount').textContent = WS.pins.filter(p => p.status !== 'faux').length;
   renderPinMarkers();
-  renderSyncState();
   updateZoneBadge();
 
   // Lien direct : #lat,lng,rayon_km lance la recherche
@@ -1985,11 +1963,8 @@
     map.fitBounds(L.latLngBounds(WS.pins.map(p => [p.lat, p.lng])).pad(0.2), { maxZoom: 12 });
   }
 
-  // Synchro, puis vérification quotidienne des zones surveillées
-  (async () => {
-    if (WS.syncEnabled()) await WS.syncNow();
-    if (WS.zones.length) checkZones(true);
-  })();
+  // Vérification quotidienne des zones surveillées
+  if (WS.zones.length) checkZones(true);
 
   WS.app = { runZoneSearch, runImageSearch, setMode, openPlace, getResult: () => lastResult, getMods: () => mods };
 })();
