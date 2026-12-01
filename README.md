@@ -2,7 +2,7 @@
 
 Donnez un lieu et un rayon : Wastedology croise les données publiques et classe les lieux abandonnés du plus au moins probable.
 
-Site statique (aucune étape de construction), servi par Cloudflare Pages. Le seul code côté serveur est le relais des temps de trajet : `functions/api/isochrones/[profile].js` (clé OpenRouteService dans la variable secrète `ORS_API_KEY` du projet Pages).
+Site 100 % statique (aucune étape de construction, aucun code côté serveur), servi par Cloudflare Pages. Les clés Wikimapia et OpenRouteService sont celles du visiteur, gardées dans son navigateur.
 
 Contact : contact@elie.place
 

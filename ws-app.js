@@ -19,7 +19,7 @@
     hideSaved: false, travel: 0, travelProfile: 'driving-car', closedYears: 2, sources: {}
   };
   let mods = Object.assign({}, DEFAULT_MODS, readJson(MODS_STORAGE, {}));
-  const settings = Object.assign({ theme: 'dark', wikimapiaKey: '' }, readJson(SETTINGS_STORAGE, {}));
+  const settings = Object.assign({ theme: 'dark', wikimapiaKey: '', orsKey: '' }, readJson(SETTINGS_STORAGE, {}));
   // Clé Wikimapia saisie avec l'ancienne version de la page
   try {
     if (!settings.wikimapiaKey) settings.wikimapiaKey = localStorage.getItem('wastedology.wikimapiaKey') || '';
@@ -1919,6 +1919,7 @@
   function openSettings() {
     renderImports();
     $('wikimapiaKey').value = settings.wikimapiaKey;
+    $('orsKey').value = settings.orsKey;
     setRadio($('themeChoice'), 'data-theme', settings.theme);
     $('settingsDialog').showModal();
   }
@@ -1928,6 +1929,10 @@
     settings.theme = v;
     saveSettings();
     applyTheme();
+  });
+  $('orsKey').addEventListener('change', () => {
+    settings.orsKey = $('orsKey').value.trim();
+    saveSettings();
   });
   $('wikimapiaKey').addEventListener('change', () => {
     settings.wikimapiaKey = $('wikimapiaKey').value.trim();

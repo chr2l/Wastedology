@@ -1081,11 +1081,11 @@
 
   WS.discretionLabel = d => d.score >= 70 ? 'Discret' : d.score >= 40 ? 'Moyen' : 'Exposé';
 
-  // Zone atteignable en N minutes (OpenRouteService via le relais functions/api/isochrones)
-  WS.isochrone = async function (center, minutes, profile, signal) {
-    const res = await fetch(`api/isochrones/${profile}`, {
+  // Zone atteignable en N minutes (OpenRouteService, avec la clé du visiteur)
+  WS.isochrone = async function (center, minutes, profile, signal, key) {
+    const res = await fetch(`https://api.openrouteservice.org/v2/isochrones/${profile}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Authorization': key },
       body: JSON.stringify({ locations: [[center[1], center[0]]], range: [minutes * 60], range_type: 'time' }),
       signal
     });
@@ -1132,10 +1132,12 @@
     const result = { places: [], railLines: null, failures: [], isochrone: null };
     const reliability = WS.sourceReliability();
 
-    if (ctx.mods.travel) {
+    if (ctx.mods.travel && !ctx.settings.orsKey) {
+      hooks.onSource('travel', 'skipped', 'clé OpenRouteService à ajouter dans les réglages');
+    } else if (ctx.mods.travel) {
       hooks.onSource('travel', 'running');
       try {
-        result.isochrone = await WS.isochrone(ctx.center, ctx.mods.travel, ctx.mods.travelProfile, ctx.signal);
+        result.isochrone = await WS.isochrone(ctx.center, ctx.mods.travel, ctx.mods.travelProfile, ctx.signal, ctx.settings.orsKey);
         hooks.onSource('travel', 'done', `${ctx.mods.travel} min`);
       } catch (err) {
         if (err.name === 'AbortError') throw err;
