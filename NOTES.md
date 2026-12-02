@@ -3,7 +3,7 @@
 Contexte à relire en début de session. À tenir à jour.
 
 ## En bref
-Page HTML unique (Wastedology.html), Leaflet 1.9.3, sans build. Interface « grand public » depuis le 2026-10-08 :
+Page HTML unique (index.html), Leaflet 1.9.3, sans build. Interface « grand public » depuis le 2026-10-08 :
 on donne un lieu et un rayon, la page interroge toutes les méthodes, regroupe ce qui désigne le même endroit
 (moins de 120 m) et rend une liste de fiches notées de 1 à 10 (chances d'être encore abandonné), de la meilleure à la moins bonne.
 Second mode (bouton en haut du panneau) : une image + une région pour retrouver l'emplacement d'une vue aérienne.
@@ -16,13 +16,13 @@ Fichiers :
 - `ws-app.js` : l'interface (recherche, suggestions d'adresses via data.geopf.fr/geocodage puis api-adresse puis Nominatim, modificateurs, liste, fiche, carte, Mes lieux, carnet, tournée, exports, réglages, thème clair/sombre, lien direct `#lat,lng,rayon_km`).
 
 Note d'un lieu : point de départ selon la méthode la plus parlante (ex. friche sans projet 80 %, ruine IGN 65 %, OSM abandonné 70 %), +10 par autre source (max +20), fraîcheur de la fiche, photos Wikimapia, activité ou chantier à côté (-25 / -20), lieu rouvert (note plafonnée à 1), corrigé par la fiabilité de la méthode dans vos sorties (à partir de 3 lieux confirmés ou écartés). Confirmé = 9,7 ; faux positif = 1. Note = pourcentage / 10.
-Modificateurs (gardés dans `wastedology.mods`) : types de lieux, note minimale, bâtiments debout, recoupés, discrets, avec photo, cacher mes lieux, temps de trajet (ORS via le relais du serveur), ancienneté de fermeture Sirene, sources.
+Modificateurs (gardés dans `wastedology.mods`) : types de lieux, note minimale, bâtiments debout, recoupés, discrets, avec photo, cacher mes lieux, temps de trajet (ORS, clé du visiteur), ancienneté de fermeture Sirene, sources.
 Images des fiches : vraie photo si OSM (Wikimedia Commons, lien image) ou Wikimapia en fournit, sinon vue du ciel IGN (WMS `data.geopf.fr/wms-r`, Esri hors de France) ; la fiche propose aussi la photo IGN 1950-1965.
 Zones surveillées : le format change un peu (champ `v: 2`) ; une zone créée avant est relevée de nouveau sans alerte à la première vérification.
 Retirés de l'interface (récupérables dans l'historique Git, commit b8d833f) : recherche de lieux par nom, placement de parcelles d'arrêtés, cases à cocher par catégorie, filtre « fiche non revue depuis N ans ».
 
 ## Déploiement
-Ancien hébergement : serveur maison (en cours de remplacement par Cloudflare Pages).
+Cloudflare Pages (site statique, sans construction). Temps de trajet : chaque visiteur met sa propre clé OpenRouteService dans les réglages (conditions ORS : un compte par personne), appel direct depuis le navigateur. Polices et Leaflet servis par le site (`vendor/`).
 
 ## Branches
 - `main` : version stable / déployée.
@@ -55,4 +55,5 @@ Aucune clé API dans la page. La clé OpenRouteService n'est jamais dans le dép
 - 2026-10-08 : probabilité « encore abandonné » et recherche de lieux par nom.
 - 2026-10-08 : méthodes 8 (ruines BD TOPO) et 9 (établissements fermés Sirene), carnet de visite, score de discrétion, tournée, surveillance de zones, synchro des lieux via le serveur. API externes testées avec des réponses simulées ; synchro testée avec un vrai nginx.
 - 2026-10-08 : refonte grand public : un lieu + un rayon, toutes les méthodes, liste notée sur 10 avec fiches et images, modificateurs, mode image + région, thème clair/sombre, version téléphone. API externes testées avec des réponses simulées.
-both
+- 2026-12-01 : dépôt neuf public (licence AGPL, auteur « chr2l », contact@elie.place). Passage sur Cloudflare Pages : `Wastedology.html` devient `index.html`, synchro retirée (tout reste dans le navigateur, choix du propriétaire), temps de trajet avec la clé ORS du visiteur (attribution HeiGIT/OSM affichée), polices et Leaflet servis en local, page `mentions.html` (mentions légales et données personnelles) liée en bas du panneau avec le lien « Code source ».
+- 2026-12-01 : mode image : rayon jusqu'à 25 km (passe rapide sur des tuiles 4, 8 ou 16 fois plus grandes selon la taille, 80 cases revérifiées) et nouvelles photos aériennes ouvertes : Espagne (PNOA, CC-BY 4.0 scne.es), Pays-Bas (PDOK, CC BY 4.0), Autriche (basemap.at, CC BY 4.0), en plus de la France (IGN). Sources dans `WS.ORTHO_SOURCES` (ws-image.js) ; si une tuile manque ou est vide, la source suivante qui couvre le point est essayée. Pologne toujours exclue (collecte automatique interdite), Suisse non ajoutée (usage raisonnable limité par swisstopo). CORS des nouvelles sources non vérifié depuis l'environnement de Claude : à tester en ligne.

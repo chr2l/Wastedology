@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------
 // Wastedology : socle commun
 // Outils, carte, lieux enregistrés, photos du carnet, zones
-// surveillées et synchronisation avec le serveur (api/sync/).
+// surveillées (tout reste dans le navigateur).
 // Tout est rangé dans l'objet global WS, utilisé par les autres scripts.
 // ---------------------------------------------------------------
 (function () {
@@ -77,7 +77,7 @@
     return isFinite(t) ? (Date.now() - t) / (365.25 * DAY) : null;
   };
 
-  // Petit bus d'événements : 'pins', 'zones', 'sync'
+  // Petit bus d'événements : 'pins', 'zones'
   WS.bus = new EventTarget();
   WS.emit = (name, detail) => WS.bus.dispatchEvent(new CustomEvent(name, { detail }));
   WS.on = (name, fn) => WS.bus.addEventListener(name, e => fn(e.detail));
@@ -314,7 +314,6 @@
     stampPins();
     writePins();
     WS.emit('pins');
-    scheduleSync();
   };
 
   // Un lieu enregistré à moins de 30 m est considéré comme le même endroit
@@ -410,18 +409,7 @@
     } catch (err) {
       blob = null;
     }
-    if (blob || !WS.syncEnabled()) return blob;
-    // Photo prise sur un autre appareil : on la récupère sur le serveur
-    try {
-      const res = await fetch(`${SYNC_URL}photos/${id}.jpg`);
-      if (!res.ok) return null;
-      blob = await res.blob();
-      await WS.putPhoto(id, blob);
-      markPhotoSynced(id);
-      return blob;
-    } catch (err) {
-      return null;
-    }
+    return blob;
   };
 
   // Réduit la photo à 1280 px de côté en JPEG pour limiter la place prise
@@ -455,169 +443,9 @@
   WS.saveZones = function () {
     WS.writeJson(WATCH_STORAGE, WS.zones);
     WS.emit('zones');
-    scheduleSync();
   };
 
   // -------------------------------------------------------------
-  // Synchronisation avec le serveur (api/sync/, stockage WebDAV de nginx)
+  // Pas de synchronisation : tout reste dans le navigateur (site public).
   // -------------------------------------------------------------
-  // Un seul fichier pins.json pour les lieux, les suppressions et les zones,
-  // plus un fichier par photo. À chaque synchro : lecture, fusion, écriture.
-  const SYNC_URL = 'api/sync/';
-  const SYNC_TOGGLE_STORAGE = 'wastedology.sync';
-  const SYNCED_PHOTOS_STORAGE = 'wastedology.syncedPhotos';
-  let syncedPhotos = new Set(WS.readJson(SYNCED_PHOTOS_STORAGE, []));
-  let syncTimer = null;
-  let syncing = false;
-  let syncAgain = false;
-  let syncUnavailable = false;
-
-  WS.sync = { wanted: WS.readJson(SYNC_TOGGLE_STORAGE, true) !== false, state: 'idle', message: '' };
-
-  function setSyncState(state, message) {
-    WS.sync.state = state;
-    WS.sync.message = message;
-    WS.emit('sync', WS.sync);
-  }
-
-  WS.syncEnabled = function () {
-    return WS.sync.wanted && !syncUnavailable && location.protocol !== 'file:';
-  };
-
-  WS.setSyncWanted = function (on) {
-    WS.sync.wanted = on;
-    WS.writeJson(SYNC_TOGGLE_STORAGE, on);
-    syncUnavailable = false;
-    if (on) WS.syncNow();
-    else setSyncState('off', 'Les lieux restent uniquement sur cet appareil.');
-  };
-
-  function markPhotoSynced(id) {
-    syncedPhotos.add(id);
-    WS.writeJson(SYNCED_PHOTOS_STORAGE, Array.from(syncedPhotos));
-  }
-
-  WS.deletePhotoRemote = function (id) {
-    if (!WS.syncEnabled()) return;
-    fetch(`${SYNC_URL}photos/${id}.jpg`, { method: 'DELETE' }).catch(() => {});
-    syncedPhotos.delete(id);
-    WS.writeJson(SYNCED_PHOTOS_STORAGE, Array.from(syncedPhotos));
-  };
-
-  function scheduleSync() {
-    if (!WS.syncEnabled()) return;
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(WS.syncNow, 2000);
-  }
-
-  const newer = (a, b) => (a || '') > (b || '');
-
-  function mergePins(local, remote, tombstones) {
-    const byId = new Map();
-    local.concat(remote).forEach(p => {
-      if (!p || !p.id || !isFinite(p.lat) || !isFinite(p.lng)) return;
-      const cur = byId.get(p.id);
-      if (!cur || newer(p.modified, cur.modified)) byId.set(p.id, p);
-    });
-    return Array.from(byId.values())
-      .filter(p => !tombstones[p.id] || newer(p.modified, tombstones[p.id]))
-      .sort((a, b) => (a.added || '').localeCompare(b.added || ''));
-  }
-
-  function mergeZones(local, remote) {
-    const byId = new Map();
-    local.concat(remote).forEach(z => {
-      if (!z || !z.id) return;
-      const cur = byId.get(z.id);
-      if (!cur || newer(z.lastCheck, cur.lastCheck)) byId.set(z.id, z);
-    });
-    return Array.from(byId.values());
-  }
-
-  async function uploadPhotos() {
-    const ids = [];
-    WS.pins.forEach(p => (p.visits || []).forEach(v => (v.photos || []).forEach(id => ids.push(id))));
-    for (const id of ids) {
-      if (syncedPhotos.has(id)) continue;
-      let blob = null;
-      try {
-        blob = await photoStore('readonly', s => s.get(id));
-      } catch (err) {
-        blob = null;
-      }
-      if (!blob) continue; // photo d'un autre appareil, téléchargée à la demande
-      const res = await fetch(`${SYNC_URL}photos/${id}.jpg`, { method: 'PUT', body: blob, headers: { 'Content-Type': 'image/jpeg' } });
-      if (!res.ok) throw new Error('photo refusée (' + res.status + ')');
-      markPhotoSynced(id);
-    }
-  }
-
-  WS.syncNow = async function () {
-    if (!WS.syncEnabled()) return;
-    if (syncing) {
-      syncAgain = true;
-      return;
-    }
-    syncing = true;
-    setSyncState('syncing', 'Synchronisation…');
-    try {
-      const res = await fetch(SYNC_URL + 'pins.json', { cache: 'no-store' });
-      let remote = { pins: [], deleted: {}, zones: [] };
-      if (res.ok) {
-        remote = await res.json();
-      } else if (res.status !== 404) {
-        throw new Error('lecture refusée (' + res.status + ')');
-      }
-
-      const tombstones = Object.assign({}, remote.deleted || {});
-      Object.keys(deleted).forEach(id => {
-        if (newer(deleted[id], tombstones[id])) tombstones[id] = deleted[id];
-      });
-      // Les suppressions de plus de 6 mois sont oubliées
-      const limit = new Date(Date.now() - 180 * DAY).toISOString();
-      Object.keys(tombstones).forEach(id => { if (tombstones[id] < limit) delete tombstones[id]; });
-
-      const merged = mergePins(WS.pins, remote.pins || [], tombstones);
-      WS.zones.splice(0, WS.zones.length, ...mergeZones(WS.zones, remote.zones || []));
-      deleted = tombstones;
-      WS.writeJson(DELETED_STORAGE, deleted);
-      WS.writeJson(WATCH_STORAGE, WS.zones);
-
-      WS.pins.splice(0, WS.pins.length, ...merged);
-      snapshot = new Map(WS.pins.map(p => [p.id, pinKey(p)]));
-      writePins();
-      WS.emit('pins');
-      WS.emit('zones');
-
-      await uploadPhotos();
-      const body = JSON.stringify({ version: 1, updated: new Date().toISOString(), pins: WS.pins, deleted, zones: WS.zones });
-      const put = await fetch(SYNC_URL + 'pins.json', { method: 'PUT', body, headers: { 'Content-Type': 'application/json' } });
-      if (put.status === 404 || put.status === 405) {
-        syncUnavailable = true;
-        setSyncState('unavailable', 'La synchronisation n\'est pas activée sur ce serveur.');
-        return;
-      }
-      if (!put.ok) throw new Error('écriture refusée (' + put.status + ')');
-      const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      setSyncState('ok', `À jour à ${time} · ${WS.pins.length} lieu(x)`);
-    } catch (err) {
-      console.error(err);
-      setSyncState('error', 'Serveur injoignable : les changements restent sur cet appareil et partiront à la prochaine synchro.');
-    } finally {
-      syncing = false;
-      if (syncAgain) {
-        syncAgain = false;
-        scheduleSync();
-      }
-    }
-  };
-
-  WS.retrySync = function () {
-    syncUnavailable = false;
-    if (!WS.sync.wanted) WS.setSyncWanted(true);
-    else WS.syncNow();
-  };
-
-  window.addEventListener('focus', () => scheduleSync());
-  if (!WS.sync.wanted) WS.sync.state = 'off';
 })();

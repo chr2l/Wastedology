@@ -19,7 +19,7 @@
     hideSaved: false, travel: 0, travelProfile: 'driving-car', closedYears: 2, sources: {}
   };
   let mods = Object.assign({}, DEFAULT_MODS, readJson(MODS_STORAGE, {}));
-  const settings = Object.assign({ theme: 'dark', wikimapiaKey: '' }, readJson(SETTINGS_STORAGE, {}));
+  const settings = Object.assign({ theme: 'dark', wikimapiaKey: '', orsKey: '' }, readJson(SETTINGS_STORAGE, {}));
   // Clé Wikimapia saisie avec l'ancienne version de la page
   try {
     if (!settings.wikimapiaKey) settings.wikimapiaKey = localStorage.getItem('wastedology.wikimapiaKey') || '';
@@ -892,7 +892,7 @@
         <h3>Comparaison</h3>
         <div class="compare-pair">
           <figure><img src="${WS.imageRef ? WS.imageRef.dataUrl : ''}" alt="Votre image"><figcaption>Votre image</figcaption></figure>
-          <figure><img src="${esc(WS.orthoTileUrl(d.match.z, d.match.x, d.match.y))}" alt="Photo IGN"><figcaption>Photo IGN · ressemblance ${d.match.score} %</figcaption></figure>
+          <figure><img src="${esc(WS.orthoTileUrl(d.match.z, d.match.x, d.match.y, d.match.src))}" alt="Photo aérienne"><figcaption>Photo ${esc(WS.orthoSource(d.match.src).tag)} · ressemblance ${d.match.score} %</figcaption></figure>
         </div>
         <p class="muted small-text" style="margin:8px 0 0">La ressemblance compare couleurs, textures et végétation. Elle oriente l'œil : comparez les formes des bâtiments.</p>
       </div>`;
@@ -1130,11 +1130,10 @@
       $('imgInput').focus();
       return;
     }
-    if (!WS.inFrance(loc.center[0], loc.center[1])) {
-      // Seules les photos IGN autorisent l'analyse automatique de milliers d'images
-      toast(WS.inPoland(loc.center[0], loc.center[1])
-        ? 'Image + région marche en France seulement : les photos aériennes polonaises interdisent la collecte automatique. Utilisez « Lieu + rayon ».'
-        : 'Image + région marche en France seulement (photos IGN).', 7000);
+    if (!WS.orthoSourcesAt(loc.center[0], loc.center[1]).length) {
+      // Seules certaines photos aériennes autorisent l'analyse automatique de milliers d'images
+      const pays = WS.ORTHO_SOURCES.map(s => s.name).join(', ');
+      toast(`Image + région marche seulement là où les photos aériennes le permettent : ${pays}. Ailleurs, utilisez « Lieu + rayon ».`, 7000);
       return;
     }
     runImageSearch({ label: loc.label, center: loc.center, radius: parseInt($('imgRadius').value, 10) * 1000, z: scanZ });
@@ -1171,7 +1170,7 @@
       }, signal);
       if (signal.aborted) throw new DOMException('Annulé', 'AbortError');
       if (!out.matches.length) {
-        toast('Aucune photo aérienne exploitable ici (France et Pologne seulement)', 5000);
+        toast('Aucune photo aérienne exploitable ici (France, Espagne, Pays-Bas, Autriche seulement)', 5000);
       }
       lastResult.matches = out.matches.slice(0, 15).map((m, i) => Object.assign(m, {
         id: 'match:' + m.z + '/' + m.x + '/' + m.y,
@@ -1224,7 +1223,7 @@
       const saved = WS.findPin(m.lat, m.lng);
       const note = m.score / 10;
       return `<li><div class="card" role="button" tabindex="0" data-id="${esc(m.id)}">
-        <div class="thumb"><img src="${esc(WS.orthoTileUrl(m.z, m.x, m.y))}" alt="" loading="lazy" data-hide-broken><span class="rank">#${i + 1}</span><span class="thumb-tag">IGN</span></div>
+        <div class="thumb"><img src="${esc(WS.orthoTileUrl(m.z, m.x, m.y, m.src))}" alt="" loading="lazy" data-hide-broken><span class="rank">#${i + 1}</span><span class="thumb-tag">${esc(WS.orthoSource(m.src).tag)}</span></div>
         <div class="card-body">
           <div class="card-top">
             <div class="card-title"><strong>${esc(m.commune ? 'Près de ' + m.commune : m.name)}</strong><span>${fmtDist(m.distance)} du centre</span></div>
@@ -1754,7 +1753,6 @@
     pin.visits = pin.visits.filter(v => v !== visit);
     (visit.photos || []).forEach(pid => {
       WS.delPhoto(pid).catch(() => {});
-      WS.deletePhotoRemote(pid);
     });
     WS.savePins();
     renderJournal();
@@ -1891,7 +1889,7 @@
   })();
 
   // -------------------------------------------------------------
-  // Réglages et synchronisation
+  // Réglages
   // -------------------------------------------------------------
   function renderImports() {
     $('importList').innerHTML = WS.imports.map(m => `
@@ -1919,48 +1917,32 @@
 
   function openSettings() {
     renderImports();
-    $('syncToggle').checked = WS.sync.wanted;
     $('wikimapiaKey').value = settings.wikimapiaKey;
+    $('orsKey').value = settings.orsKey;
     setRadio($('themeChoice'), 'data-theme', settings.theme);
-    renderSyncState();
     $('settingsDialog').showModal();
   }
 
   $('settingsBtn').addEventListener('click', openSettings);
-  $('syncBtn').addEventListener('click', openSettings);
   radioGroup($('themeChoice'), 'data-theme', v => {
     settings.theme = v;
     saveSettings();
     applyTheme();
   });
+  $('orsKey').addEventListener('change', () => {
+    settings.orsKey = $('orsKey').value.trim();
+    saveSettings();
+  });
   $('wikimapiaKey').addEventListener('change', () => {
     settings.wikimapiaKey = $('wikimapiaKey').value.trim();
     saveSettings();
   });
-  $('syncToggle').addEventListener('change', () => WS.setSyncWanted($('syncToggle').checked));
-  $('syncNowBtn').addEventListener('click', () => {
-    $('syncToggle').checked = true;
-    WS.retrySync();
-  });
-
-  function renderSyncState() {
-    const s = WS.sync;
-    const labels = {
-      idle: 'En attente', off: 'Désactivée : les lieux restent sur cet appareil',
-      syncing: 'Synchronisation…', ok: s.message, error: s.message, unavailable: s.message
-    };
-    $('syncState').textContent = labels[s.state] || s.message || '';
-    $('syncDot').className = 'dot-state ' + s.state;
-    $('syncBtn').title = 'Synchronisation : ' + ($('syncState').textContent || '');
-  }
-  WS.on('sync', renderSyncState);
 
   // -------------------------------------------------------------
   // Démarrage
   // -------------------------------------------------------------
   $('savedCount').textContent = WS.pins.filter(p => p.status !== 'faux').length;
   renderPinMarkers();
-  renderSyncState();
   updateZoneBadge();
 
   // Lien direct : #lat,lng,rayon_km lance la recherche
@@ -1985,11 +1967,8 @@
     map.fitBounds(L.latLngBounds(WS.pins.map(p => [p.lat, p.lng])).pad(0.2), { maxZoom: 12 });
   }
 
-  // Synchro, puis vérification quotidienne des zones surveillées
-  (async () => {
-    if (WS.syncEnabled()) await WS.syncNow();
-    if (WS.zones.length) checkZones(true);
-  })();
+  // Vérification quotidienne des zones surveillées
+  if (WS.zones.length) checkZones(true);
 
   WS.app = { runZoneSearch, runImageSearch, setMode, openPlace, getResult: () => lastResult, getMods: () => mods };
 })();

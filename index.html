@@ -7,11 +7,9 @@
   <meta name="description" content="Donnez un lieu et un rayon : Wastedology croise les données publiques et classe les lieux abandonnés du plus au moins probable.">
   <meta name="theme-color" content="#0e0f11">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff6b2c'/%3E%3Cpath d='M7 25V12l9-6 9 6v13' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linejoin='round'/%3E%3Cpath d='M13 25v-6l3-3-1-4 4 3-2 3 2 7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="vendor/polices/polices.css">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <script src="vendor/leaflet/leaflet.js"></script>
   <style>
     /* ---------------------------------------------------------------
        Thème : couleurs en variables, sombre par défaut, clair au choix
@@ -1288,9 +1286,6 @@
           <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11"/><path d="M10 20v-5l2-2-1-3 3 2-1.5 2.5 1.5 5.5"/></svg></span>
           <span>Wastedology<small>Lieux abandonnés, classés pour vous</small></span>
         </div>
-        <button class="icon-btn" id="syncBtn" title="Synchronisation" aria-label="Synchronisation">
-          <svg class="icon"><use href="#i-cloud"/></svg><span class="dot-state" id="syncDot"></span>
-        </button>
         <button class="icon-btn" id="settingsBtn" title="Réglages" aria-label="Réglages">
           <svg class="icon"><use href="#i-settings"/></svg>
         </button>
@@ -1369,8 +1364,8 @@
             </div>
             <div>
               <label class="label" for="imgRadius">Rayon <output id="imgRadiusOut">3 km</output></label>
-              <input type="range" id="imgRadius" min="1" max="10" step="1" value="3">
-              <div class="range-scale"><span>1 km</span><span>10 km</span></div>
+              <input type="range" id="imgRadius" min="1" max="25" step="1" value="3">
+              <div class="range-scale"><span>1 km</span><span>25 km</span></div>
             </div>
             <div>
               <span class="label">Largeur couverte par l'image</span>
@@ -1379,7 +1374,7 @@
                 <button type="button" role="radio" aria-checked="false" data-z="17">≈ 200 m</button>
                 <button type="button" role="radio" aria-checked="false" data-z="16">≈ 400 m</button>
               </div>
-              <p class="muted small-text" style="margin:6px 2px 0">Un bâtiment seul ≈ 100 m, un domaine ou une usine ≈ 200 à 400 m. Photos aériennes : France (IGN) et Pologne (Geoportal).</p>
+              <p class="muted small-text" style="margin:6px 2px 0">Un bâtiment seul ≈ 100 m, un domaine ou une usine ≈ 200 à 400 m. Photos aériennes : France (IGN, Licence Ouverte), Espagne (PNOA CC-BY 4.0 scne.es), Pays-Bas (PDOK, CC BY 4.0), Autriche (Data source: basemap.at). Grand rayon = recherche plus longue.</p>
             </div>
             <button type="submit" class="btn primary cta" id="imgGo"><svg class="icon"><use href="#i-search"/></svg>Retrouver l'emplacement</button>
           </form>
@@ -1501,7 +1496,7 @@
 
       <footer class="panel-foot">
         <svg class="icon sm"><use href="#i-info"/></svg>
-        <span>Un lieu abandonné a presque toujours un propriétaire. Respectez l'interdiction d'entrer, et méfiez-vous de l'amiante et des planchers.</span>
+        <span>Un lieu abandonné a presque toujours un propriétaire. Respectez l'interdiction d'entrer, et méfiez-vous de l'amiante et des planchers.<br><a href="mentions.html">Mentions légales</a> · <a href="mentions.html#donnees">Données personnelles</a> · <a href="https://github.com/chr2l/Wastedology-neuf" rel="noopener">Code source</a> (AGPL)</span>
       </footer>
 
       <!-- Fiche d'un lieu -->
@@ -1646,13 +1641,8 @@
       </div>
       <div class="dlg-body">
         <div class="group">
-          <h3>Synchronisation</h3>
-          <p>Vos lieux, carnets, photos et zones surveillées sont gardés sur le serveur et se retrouvent sur tous vos appareils.</p>
-          <div class="switch-row">
-            <div class="grow"><strong>Synchroniser avec le serveur</strong><span id="syncState">—</span></div>
-            <label class="switch"><input type="checkbox" id="syncToggle"><span></span></label>
-          </div>
-          <button type="button" class="btn small" id="syncNowBtn"><svg class="icon sm"><use href="#i-refresh"/></svg>Synchroniser maintenant</button>
+          <h3>Vos données</h3>
+          <p>Vos lieux, carnets, photos et zones surveillées restent dans ce navigateur. Rien n'est envoyé au site. Pour changer d'appareil, faites une « Sauvegarde complète » depuis Mes lieux. <a href="mentions.html#donnees">Données personnelles</a></p>
         </div>
         <div class="group">
           <h3>Apparence</h3>
@@ -1674,8 +1664,13 @@
           <input type="text" class="text-input" id="wikimapiaKey" placeholder="Clé API Wikimapia" spellcheck="false">
         </div>
         <div class="group">
+          <h3>Temps de trajet</h3>
+          <p>Pour le filtre « temps de trajet ». Clé gratuite sur openrouteservice.org, gardée sur cet appareil. Votre navigateur l'envoie directement à OpenRouteService.</p>
+          <input type="text" class="text-input" id="orsKey" placeholder="Clé API OpenRouteService" spellcheck="false">
+        </div>
+        <div class="group">
           <h3>Sources et licences</h3>
-          <p style="margin:0">Cartofriches (Cerema), OpenStreetMap (ODbL), BD TOPO et photos aériennes IGN (Licence Ouverte), base Mérimée des monuments historiques (ministère de la Culture, Licence Ouverte), Wikidata (CC0), orthophotos du Geoportal polonais (GUGiK), annuaire de l'Éducation nationale, SNCF Open Data, répertoire Sirene, Géorisques, Wikimapia (CC BY-SA), Wikimedia Commons. Images satellite Esri en affichage seulement. La note est une estimation, pas une garantie.</p>
+          <p style="margin:0">Cartofriches (Cerema), OpenStreetMap (ODbL), BD TOPO et photos aériennes IGN (Licence Ouverte), base Mérimée des monuments historiques (ministère de la Culture, Licence Ouverte), Wikidata (CC0), orthophotos du Geoportal polonais (GUGiK), annuaire de l'Éducation nationale, SNCF Open Data, répertoire Sirene, Géorisques, Wikimapia (CC BY-SA), Wikimedia Commons, photos aériennes PNOA CC-BY 4.0 scne.es (Espagne), PDOK CC BY 4.0 (Pays-Bas), Data source: basemap.at (Autriche), temps de trajet © openrouteservice.org by HeiGIT | Map data © OpenStreetMap contributors. Images satellite Esri en affichage seulement. La note est une estimation, pas une garantie.</p>
         </div>
       </div>
       <div class="dlg-foot">
